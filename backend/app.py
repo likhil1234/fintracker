@@ -17,10 +17,17 @@ app = Flask(__name__)
 # Allow the Netlify frontend and local development to call the API.
 CORS(app, resources={r"/*": {"origins": "*"}})
 
+# =========================================================================
+# DATABASE CONNECTION CONFIGURATION (FOR LOCAL TESTING VS HOSTED)
+# =========================================================================
+# [HOSTED / PRODUCTION] Read from environment variable
 DATABASE_URL = os.getenv("DATABASE_URL")
 
+# [LOCAL TESTING] Uncomment and adjust below for local PostgreSQL testing if env var is not set:
+# DATABASE_URL = DATABASE_URL or "postgresql://postgres:postgres@localhost:5432/finance_tracker"
+
 if not DATABASE_URL:
-    raise RuntimeError("DATABASE_URL environment variable is required.")
+    raise RuntimeError("DATABASE_URL environment variable is required. (For local testing, uncomment the local connection line above).")
 
 
 def get_db_connection():
@@ -862,4 +869,7 @@ init_db()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port, debug=False)
+    # [LOCAL TESTING] debug=True enables live code reload and detailed tracebacks:
+    app.run(host="127.0.0.1", port=port, debug=True)
+    # [HOSTED / PRODUCTION] Uncomment below before deploying:
+    # app.run(host="0.0.0.0", port=port, debug=False)

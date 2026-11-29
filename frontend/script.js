@@ -1,11 +1,47 @@
-// Auto-detect local development vs production (Netlify/Render)
-const API_BASE = (window.location.hostname === "localhost" || 
-                  window.location.hostname === "127.0.0.1" || 
-                  window.location.protocol === "file:")
-    ? "http://127.0.0.1:5000"
-    : "https://fintracker-suxe.onrender.com";
+// =========================================================================
+// API URL CONFIGURATION (WORKS AUTOMATICALLY FOR BOTH LOCAL & HOSTED)
+// =========================================================================
+const LOCAL_API = "http://127.0.0.1:5000";
+const HOSTED_API = "https://fintracker-suxe.onrender.com";
 
-console.log(`🔗 FinTracker using API: ${API_BASE}`);
+// Auto-fallback: Defaults to hosted so local frontend works even if local backend is NOT started!
+// When local backend (127.0.0.1:5000) is running, it automatically detects and switches to it.
+let API_BASE = HOSTED_API;
+
+// [MANUAL OVERRIDE LINES FOR TESTING - UNCOMMENT TO FORCE ONE]:
+// API_BASE = LOCAL_API;   // <-- Force Local Backend (http://127.0.0.1:5000)
+// API_BASE = HOSTED_API;  // <-- Force Hosted Backend (https://fintracker-suxe.onrender.com)
+
+console.log(`🔗 FinTracker initialized with default API: ${API_BASE}`);
+
+async function detectApiBase() {
+    const isLocalHost = (
+        window.location.hostname === "localhost" || 
+        window.location.hostname === "127.0.0.1" || 
+        window.location.protocol === "file:"
+    );
+
+    if (isLocalHost) {
+        // Probe local backend with a quick 1-second timeout
+        try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 1000);
+            const res = await fetch(`${LOCAL_API}/`, { method: 'GET', signal: controller.signal });
+            clearTimeout(timeoutId);
+            if (res.ok) {
+                API_BASE = LOCAL_API;
+                console.log(`✅ Local backend active: using ${API_BASE}`);
+                return;
+            }
+        } catch (err) {
+            console.log(`ℹ️ Local backend not started on 127.0.0.1:5000. Auto-falling back to hosted backend: ${HOSTED_API}`);
+        }
+    }
+
+    // Default / fallback to hosted backend
+    API_BASE = HOSTED_API;
+    console.log(`🔗 Using API: ${API_BASE}`);
+}
 
 // State
 let allBills = [];
@@ -26,7 +62,7 @@ const CATEGORY_COLORS = {
 
 // ----------------- Initialization -----------------
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     // Set default date to today
     const today = new Date().toISOString().split('T')[0];
     const billDateInput = document.getElementById('billDate');
@@ -35,31 +71,59 @@ document.addEventListener('DOMContentLoaded', () => {
     // Add initial item row in the multi-item form
     addItemRow();
 
-    // Check API connectivity
-    checkApiHealth();
-
     // Setup form submit handlers
     setupEventListeners();
 
-    // Load initial dashboard data
+    // 1. Detect if local backend is running; if not, automatically fall back to hosted
+    await detectApiBase();
+
+    // 2. Check API health & update status badge
+    await checkApiHealth();
+
+    // 3. Load initial dashboard data
     loadDashboard();
 });
 
 async function checkApiHealth() {
+    const badge = document.getElementById('apiStatusBadge');
+    if (!badge) return;
+
     try {
         const res = await fetch(`${API_BASE}/`, { method: 'GET' });
-        const badge = document.getElementById('apiStatusBadge');
         if (res.ok) {
             badge.className = "badge badge-success py-2 px-3 mr-2";
-badge.innerHTML = `<i class="fas fa-check-circle mr-1"></i> Connected (${API_BASE.includes('127.0.0.1') ? 'Local PostgreSQL' : 'Render + PostgreSQL'})`;        } else {
+            const isLocal = API_BASE.includes('127.0.0.1') || API_BASE.includes('localhost');
+            badge.innerHTML = `<i class="fas fa-check-circle mr-1"></i> Connected (${isLocal ? 'Local Backend' : 'Hosted Cloud'})`;
+            badge.title = `Current API: ${API_BASE} (Click to toggle Local / Hosted)`;
+        } else {
             badge.className = "badge badge-warning py-2 px-3 mr-2";
             badge.innerHTML = `<i class="fas fa-exclamation-triangle mr-1"></i> API Warning (${res.status})`;
         }
     } catch (err) {
-        const badge = document.getElementById('apiStatusBadge');
+        // If local backend was active but failed, auto-switch to hosted backend
+        if (API_BASE === LOCAL_API) {
+            console.warn("⚠️ Local backend unreachable, auto-falling back to hosted backend:", HOSTED_API);
+            API_BASE = HOSTED_API;
+            await checkApiHealth();
+            await loadDashboard();
+            return;
+        }
+
         badge.className = "badge badge-danger py-2 px-3 mr-2";
         badge.innerHTML = `<i class="fas fa-times-circle mr-1"></i> Server Offline`;
     }
+}
+
+// Click status badge to manually toggle between Local and Hosted backend
+function toggleApiBackend() {
+    if (API_BASE === LOCAL_API) {
+        API_BASE = HOSTED_API;
+    } else {
+        API_BASE = LOCAL_API;
+    }
+    console.log(`Switched API_BASE to: ${API_BASE}`);
+    checkApiHealth();
+    loadDashboard();
 }
 
 // ----------------- Dynamic Multi-Item Rows -----------------
@@ -892,4 +956,385 @@ function escapeHtml(text) {
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;');
+}
+
+// =========================================================================
+// VOICE ASSISTANT (Speech-to-Text & Bill Auto-Population)
+// =========================================================================
+
+let voiceRecognition = null;
+let isVoiceListening = false;
+let parsedVoiceData = null;
+
+function initVoiceRecognition() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+        console.warn("SpeechRecognition API not supported in this browser.");
+        return null;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+
+    recognition.onstart = () => {
+        isVoiceListening = true;
+        updateVoiceUIState('listening');
+    };
+
+    recognition.onresult = (event) => {
+        let transcript = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+            transcript += event.results[i][0].transcript;
+        }
+
+        const transcriptBox = document.getElementById('voiceTranscriptText');
+        if (transcriptBox && transcript) {
+            transcriptBox.innerHTML = `<span>${escapeHtml(transcript)}</span>`;
+        }
+
+        // Process live or interim transcript
+        if (transcript.trim().length > 3) {
+            processVoiceText(transcript.trim());
+        }
+    };
+
+    recognition.onerror = (event) => {
+        console.error("Speech recognition error:", event.error);
+        isVoiceListening = false;
+        updateVoiceUIState('error', event.error);
+    };
+
+    recognition.onend = () => {
+        isVoiceListening = false;
+        updateVoiceUIState('idle');
+    };
+
+    return recognition;
+}
+
+function openVoiceModal() {
+    parsedVoiceData = null;
+    const transcriptBox = document.getElementById('voiceTranscriptText');
+    if (transcriptBox) {
+        transcriptBox.innerHTML = '<span class="text-muted font-italic">Your speech will appear here automatically...</span>';
+    }
+
+    const preview = document.getElementById('voiceParsedPreview');
+    if (preview) preview.classList.add('d-none');
+
+    const applyBtn = document.getElementById('applyVoiceBtn');
+    if (applyBtn) applyBtn.disabled = true;
+
+    $('#voiceBillModal').modal('show');
+
+    // Automatically start listening when modal opens
+    setTimeout(() => {
+        startVoiceListening();
+    }, 400);
+}
+
+function toggleVoiceListening() {
+    if (isVoiceListening) {
+        stopVoiceRecognition();
+    } else {
+        startVoiceListening();
+    }
+}
+
+function startVoiceListening() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+        updateVoiceUIState('unsupported');
+        return;
+    }
+
+    if (!voiceRecognition) {
+        voiceRecognition = initVoiceRecognition();
+    }
+
+    if (voiceRecognition && !isVoiceListening) {
+        try {
+            voiceRecognition.start();
+        } catch (err) {
+            console.warn("Recognition already active or restarting:", err);
+        }
+    }
+}
+
+function stopVoiceRecognition() {
+    if (voiceRecognition && isVoiceListening) {
+        try {
+            voiceRecognition.stop();
+        } catch (err) {
+            console.warn("Error stopping voice recognition:", err);
+        }
+    }
+    isVoiceListening = false;
+    updateVoiceUIState('idle');
+}
+
+function updateVoiceUIState(state, errorInfo = '') {
+    const micBtn = document.getElementById('voiceMicTriggerBtn');
+    const pulseRing = document.getElementById('voicePulseRing');
+    const waveAnimation = document.getElementById('voiceWaveAnimation');
+    const badge = document.getElementById('voiceStatusBadge');
+    const micIcon = document.getElementById('voiceMicIcon');
+
+    if (!badge) return;
+
+    if (state === 'listening') {
+        badge.className = 'badge badge-danger py-1 px-3 mb-2 font-weight-normal';
+        badge.innerHTML = '<i class="fas fa-dot-circle mr-1 text-white"></i> Listening... Speak now';
+        if (micBtn) micBtn.classList.add('listening');
+        if (pulseRing) pulseRing.classList.add('active');
+        if (waveAnimation) {
+            waveAnimation.classList.remove('d-none');
+            waveAnimation.classList.add('d-flex');
+        }
+        if (micIcon) micIcon.className = 'fas fa-stop';
+    } else if (state === 'error') {
+        badge.className = 'badge badge-warning py-1 px-3 mb-2 font-weight-normal';
+        const msg = errorInfo === 'not-allowed' 
+            ? 'Microphone blocked. Please allow mic or click a sample below.' 
+            : `Mic issue: ${errorInfo || 'Try clicking a sample below'}`;
+        badge.innerHTML = `<i class="fas fa-exclamation-triangle mr-1"></i> ${msg}`;
+        if (micBtn) micBtn.classList.remove('listening');
+        if (pulseRing) pulseRing.classList.remove('active');
+        if (waveAnimation) {
+            waveAnimation.classList.remove('d-flex');
+            waveAnimation.classList.add('d-none');
+        }
+        if (micIcon) micIcon.className = 'fas fa-microphone';
+    } else if (state === 'unsupported') {
+        badge.className = 'badge badge-secondary py-1 px-3 mb-2 font-weight-normal';
+        badge.innerHTML = '<i class="fas fa-info-circle mr-1"></i> Speech API not supported. Click a sample below to test.';
+        if (micBtn) micBtn.classList.remove('listening');
+        if (pulseRing) pulseRing.classList.remove('active');
+        if (waveAnimation) {
+            waveAnimation.classList.remove('d-flex');
+            waveAnimation.classList.add('d-none');
+        }
+        if (micIcon) micIcon.className = 'fas fa-microphone';
+    } else {
+        // Idle
+        badge.className = 'badge badge-success py-1 px-3 mb-2 font-weight-normal';
+        badge.innerHTML = '<i class="fas fa-check mr-1"></i> Ready. Click mic to speak again';
+        if (micBtn) micBtn.classList.remove('listening');
+        if (pulseRing) pulseRing.classList.remove('active');
+        if (waveAnimation) {
+            waveAnimation.classList.remove('d-flex');
+            waveAnimation.classList.add('d-none');
+        }
+        if (micIcon) micIcon.className = 'fas fa-microphone';
+    }
+}
+
+// Allows testing without microphone or with 1-click presets
+function simulateVoiceSample(sampleText) {
+    stopVoiceRecognition();
+    const transcriptBox = document.getElementById('voiceTranscriptText');
+    if (transcriptBox) {
+        transcriptBox.innerHTML = `<span>${escapeHtml(sampleText)}</span>`;
+    }
+    processVoiceText(sampleText);
+}
+
+// Parse spoken text into structured bill details and item list
+function processVoiceText(rawText) {
+    if (!rawText || !rawText.trim()) return;
+
+    let text = rawText.trim();
+    let billName = '';
+    let itemsText = text;
+
+    // 1. Detect Bill Name if preceded by colon or explicit bill keywords
+    if (text.includes(':')) {
+        const parts = text.split(':');
+        billName = parts[0].trim();
+        itemsText = parts.slice(1).join(':').trim();
+    } else {
+        // Match phrases like "Groceries bill ...", "Dinner at Dominos ...", "Goa trip ..."
+        const billPrefixMatch = text.match(/^(.*?\b(?:bill|trip|shopping|dinner|lunch|party|salary)\b)\s+(.+)$/i);
+        if (billPrefixMatch && isNaN(billPrefixMatch[1].trim())) {
+            billName = billPrefixMatch[1].trim();
+            itemsText = billPrefixMatch[2].trim();
+        }
+    }
+
+    // Clean currency words from items text
+    let cleaned = itemsText
+        .replace(/(\d+(?:\.\d+)?)\s*(?:rupees|rupee|rs\.?|inr|bucks|\$)/gi, '$1')
+        .replace(/(?:rupees|rupee|rs\.?|inr|\$)\s*(\d+(?:\.\d+)?)/gi, '$1')
+        .replace(/\bfor\s+(\d+(?:\.\d+)?)/gi, ' $1');
+
+    // Split items by punctuation or conjunctions
+    let segments = cleaned.split(/[,;\n\.]+|\band\b|\bplus\b/i);
+
+    // If there is only one segment but it has multiple item-price pairs (e.g. "milk 50 bread 40 eggs 60")
+    if (segments.length === 1 && (cleaned.match(/\d+(?:\.\d+)?/g) || []).length > 1) {
+        // Split where a number is followed by a letter (transition to next item name)
+        const sub = cleaned.split(/(?<=\d)\s+(?=[a-zA-Z])/);
+        if (sub.length > 1) {
+            segments = sub;
+        }
+    }
+
+    const items = [];
+    segments.forEach(seg => {
+        const trimmed = seg.trim();
+        if (!trimmed) return;
+
+        // Match item name followed by amount and optional type keyword
+        // e.g. "milk 50", "2 pizzas 450", "cab 600 expense", "freelance 15000 income"
+        const match = trimmed.match(/^(.*?)(?:for|cost|price|is|amount|of)?\s*(\d+(?:\.\d+)?)\s*(income|credit|expense)?$/i);
+        if (match) {
+            let desc = match[1].trim();
+            const amt = parseFloat(match[2]);
+            const explicitType = match[3];
+
+            // Remove leading punctuation
+            desc = desc.replace(/^[-–—:\s]+/, '').replace(/[-–—:\s]+$/, '').trim();
+
+            if (desc && amt > 0) {
+                const itemCat = detectVoiceCategory(desc);
+                const itemType = detectVoiceType(desc, explicitType);
+                items.push({
+                    description: capitalizeWords(desc),
+                    amount: amt,
+                    category: itemCat,
+                    type: itemType
+                });
+            }
+        }
+    });
+
+    if (items.length === 0) return;
+
+    // If no bill name was spoken, infer from primary item category or first item
+    if (!billName) {
+        const primaryCat = items[0].category;
+        if (primaryCat === 'Food') billName = 'Grocery / Food Bill';
+        else if (primaryCat === 'Shopping') billName = 'Shopping Bill';
+        else if (primaryCat === 'Transport') billName = 'Travel / Transport Bill';
+        else if (primaryCat === 'Salary') billName = 'Salary & Incomes';
+        else if (primaryCat === 'Entertainment') billName = 'Entertainment Bill';
+        else billName = `Voice Bill ${new Date().toLocaleDateString('en-GB')}`;
+    } else {
+        billName = capitalizeWords(billName);
+    }
+
+    // Determine overall bill category based on majority of items
+    const catCounts = {};
+    items.forEach(it => { catCounts[it.category] = (catCounts[it.category] || 0) + 1; });
+    let dominantCat = 'Other';
+    let maxCount = 0;
+    for (const [cat, count] of Object.entries(catCounts)) {
+        if (count > maxCount) {
+            dominantCat = cat;
+            maxCount = count;
+        }
+    }
+
+    parsedVoiceData = {
+        billName: billName,
+        category: dominantCat,
+        items: items
+    };
+
+    // Update Preview in Voice Modal
+    const preview = document.getElementById('voiceParsedPreview');
+    if (preview) {
+        preview.classList.remove('d-none');
+        document.getElementById('previewBillName').textContent = parsedVoiceData.billName;
+        document.getElementById('previewBillCategory').textContent = parsedVoiceData.category;
+        document.getElementById('previewItemCount').textContent = items.length;
+
+        const listEl = document.getElementById('previewItemsList');
+        listEl.innerHTML = items.map(it => 
+            `<li><strong>${escapeHtml(it.description)}</strong> — Rs ${it.amount.toFixed(2)} <span class="badge ${it.type === 'income' ? 'badge-success' : 'badge-light border'}">${it.type}</span> (${it.category})</li>`
+        ).join('');
+    }
+
+    const applyBtn = document.getElementById('applyVoiceBtn');
+    if (applyBtn) applyBtn.disabled = false;
+}
+
+function detectVoiceCategory(desc) {
+    const lower = desc.toLowerCase();
+    if (/\b(milk|bread|egg|eggs|apple|apples|fruit|fruits|grocery|groceries|vegetable|vegetables|rice|dal|oil|butter|cheese|pizza|burger|dinner|lunch|breakfast|snack|coffee|tea|restaurant|food|dominos|mcdonalds|kfc|swiggy|zomato|coke|pepsi|drink|drinks|cake|dessert|garlic)\b/.test(lower)) {
+        return 'Food';
+    }
+    if (/\b(shirt|pant|pants|jeans|dress|clothes|clothing|shoes|footwear|bag|watch|amazon|flipkart|dmart|zara|shopping|mall|tshirt|jacket|book|books)\b/.test(lower)) {
+        return 'Shopping';
+    }
+    if (/\b(cab|uber|ola|taxi|auto|petrol|diesel|fuel|bus|train|metro|flight|airline|ticket|toll|travel|trip|bike|car)\b/.test(lower)) {
+        return 'Transport';
+    }
+    if (/\b(salary|bonus|freelance|stipend|dividend|interest|cashback|income|profit)\b/.test(lower)) {
+        return 'Salary';
+    }
+    if (/\b(movie|cinema|film|concert|show|netflix|spotify|prime|game|steam|party|club|outing|theatre)\b/.test(lower)) {
+        return 'Entertainment';
+    }
+    return 'Other';
+}
+
+function detectVoiceType(desc, explicitType) {
+    if (explicitType) {
+        if (/income|credit/i.test(explicitType)) return 'income';
+        if (/expense/i.test(explicitType)) return 'expense';
+    }
+    const lower = desc.toLowerCase();
+    if (/\b(income|credit|salary|bonus|cashback|refund|stipend|dividend|received)\b/.test(lower)) {
+        return 'income';
+    }
+    return 'expense';
+}
+
+function capitalizeWords(str) {
+    return str.replace(/\b\w/g, char => char.toUpperCase());
+}
+
+// Transfer recognized voice data into the main form in text automatically
+function applyVoiceToForm() {
+    if (!parsedVoiceData || !parsedVoiceData.items || parsedVoiceData.items.length === 0) {
+        alert("No valid items detected. Please speak or pick a sample bill.");
+        return;
+    }
+
+    stopVoiceRecognition();
+
+    // 1. Populate Bill Name
+    const billNameInput = document.getElementById('billName');
+    if (billNameInput) billNameInput.value = parsedVoiceData.billName;
+
+    // 2. Populate Category
+    const billCatInput = document.getElementById('billCategory');
+    if (billCatInput) {
+        billCatInput.value = parsedVoiceData.category;
+    }
+
+    // 3. Populate Items in text into the dynamic rows
+    const container = document.getElementById('itemsContainer');
+    container.innerHTML = ''; // Clear existing blank row
+
+    parsedVoiceData.items.forEach(item => {
+        addItemRow(item);
+    });
+
+    // 4. Update Form Totals
+    calculateFormLiveTotals();
+
+    // 5. Hide Modal
+    $('#voiceBillModal').modal('hide');
+
+    // 6. Highlight Form and Smooth Scroll
+    const formCard = document.querySelector('.dashboard-card');
+    if (formCard) {
+        formCard.classList.add('form-highlight-flash');
+        setTimeout(() => formCard.classList.remove('form-highlight-flash'), 1800);
+        formCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
 }

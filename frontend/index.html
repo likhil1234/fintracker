@@ -23,7 +23,7 @@
         <div class="container-fluid px-4">
             <a class="navbar-brand font-weight-bold" href="#"><i class="fas fa-wallet text-primary mr-2"></i>FinTracker</a>
             <div class="ml-auto d-flex align-items-center">
-                <span id="apiStatusBadge" class="badge badge-success py-2 px-3 mr-2">
+                <span id="apiStatusBadge" class="badge badge-success py-2 px-3 mr-2" style="cursor: pointer;" onclick="toggleApiBackend()" title="Click to toggle between Local and Hosted Cloud backend">
                     <i class="fas fa-check-circle mr-1"></i> Connected
                 </span>
                 <button class="btn btn-outline-secondary btn-sm" onclick="loadDashboard()">
@@ -43,6 +43,24 @@
                             <i class="fas fa-file-invoice-dollar text-primary mr-2"></i>Create / Add to Bill
                         </h5>
                         <span class="badge badge-primary py-1 px-2">Multi-Item Entry</span>
+                    </div>
+
+                    <!-- Voice Assistant Quick Action -->
+                    <div class="voice-assistant-card mb-3 p-2 px-3 rounded border">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div class="d-flex align-items-center">
+                                <div class="voice-mic-icon-wrapper mr-2">
+                                    <i class="fas fa-microphone"></i>
+                                </div>
+                                <div>
+                                    <span class="font-weight-bold text-dark d-block" style="font-size: 0.95rem;">Try using voice</span>
+                                    <small class="text-muted">Speak to auto-fill bill & items in text</small>
+                                </div>
+                            </div>
+                            <button type="button" class="btn btn-outline-primary btn-sm px-3 font-weight-bold shadow-sm" id="openVoiceModalBtn" onclick="openVoiceModal()">
+                                <i class="fas fa-microphone mr-1"></i> Speak Bill
+                            </button>
+                        </div>
                     </div>
 
                     <form id="multiItemBillForm">
@@ -386,6 +404,97 @@
                         <button type="submit" class="btn btn-primary btn-sm">Save Changes</button>
                     </div>
                 </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= VOICE ASSISTANT MODAL ================= -->
+    <div class="modal fade" id="voiceBillModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content shadow">
+                <div class="modal-header border-bottom-0 pb-0">
+                    <h5 class="modal-title font-weight-bold text-dark">
+                        <i class="fas fa-microphone text-primary mr-2"></i>Voice Bill Entry
+                    </h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close" onclick="stopVoiceRecognition()">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body pt-2 text-center">
+                    <p class="text-muted small mb-3">Speak your bill name and items naturally (e.g. <em>"Grocery bill: milk 50, bread 40, eggs 60"</em>)</p>
+                    
+                    <!-- Microphone Wave / Listening Animation -->
+                    <div class="voice-mic-container my-3">
+                        <div class="voice-pulse-ring" id="voicePulseRing"></div>
+                        <button type="button" class="voice-mic-btn" id="voiceMicTriggerBtn" onclick="toggleVoiceListening()" title="Click to start/stop listening">
+                            <i class="fas fa-microphone" id="voiceMicIcon"></i>
+                        </button>
+                    </div>
+
+                    <!-- Listening Status Text -->
+                    <div id="voiceStatusBadge" class="badge badge-secondary py-1 px-3 mb-2 font-weight-normal">
+                        Ready to listen
+                    </div>
+
+                    <!-- Live Audio Wave Visualization -->
+                    <div class="voice-wave-bars d-none justify-content-center align-items-center mb-3" id="voiceWaveAnimation">
+                        <span class="bar"></span><span class="bar"></span><span class="bar"></span><span class="bar"></span><span class="bar"></span>
+                    </div>
+
+                    <!-- Live Transcribed Text -->
+                    <div class="form-group text-left">
+                        <label class="small font-weight-bold text-secondary mb-1">
+                            <i class="fas fa-comment-alt mr-1"></i>Spoken Text (Transcribed automatically):
+                        </label>
+                        <div class="voice-transcript-box p-3 rounded" id="voiceTranscriptText">
+                            <span class="text-muted font-italic">Your speech will appear here automatically...</span>
+                        </div>
+                    </div>
+
+                    <!-- Sample Quick Tests (Single Click to test without microphone) -->
+                    <div class="text-left mb-3">
+                        <small class="text-muted font-weight-bold d-block mb-1">
+                            <i class="fas fa-lightbulb text-warning mr-1"></i>Or click a sample to try instantly:
+                        </small>
+                        <div class="d-flex flex-wrap gap-1" style="gap: 6px;">
+                            <button type="button" class="btn btn-sm btn-light border py-1 px-2 text-dark font-weight-normal voice-chip" onclick="simulateVoiceSample('Grocery bill: Milk 50, Bread 40, Eggs 60')">
+                                🛒 Grocery: Milk 50, Bread 40, Eggs 60
+                            </button>
+                            <button type="button" class="btn btn-sm btn-light border py-1 px-2 text-dark font-weight-normal voice-chip" onclick="simulateVoiceSample('Dinner at Dominos: Pizza 450, Coke 60, Garlic Bread 120')">
+                                🍕 Dinner: Pizza 450, Coke 60, Garlic Bread 120
+                            </button>
+                            <button type="button" class="btn btn-sm btn-light border py-1 px-2 text-dark font-weight-normal voice-chip" onclick="simulateVoiceSample('Goa Trip: Cab 600, Hotel 3000, Dinner 1200')">
+                                ✈️ Goa Trip: Cab 600, Hotel 3000, Dinner 1200
+                            </button>
+                            <button type="button" class="btn btn-sm btn-light border py-1 px-2 text-dark font-weight-normal voice-chip" onclick="simulateVoiceSample('Salary: Monthly salary 50000 income, Freelance 15000 income')">
+                                💰 Salary & Income
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Parsed Items Preview -->
+                    <div id="voiceParsedPreview" class="text-left d-none">
+                        <h6 class="small font-weight-bold text-dark mb-2">
+                            <i class="fas fa-check-circle text-success mr-1"></i>Detected Bill Details:
+                        </h6>
+                        <div class="p-2 border rounded bg-light mb-2 small">
+                            <div class="d-flex justify-content-between mb-1">
+                                <span><strong>Bill Name:</strong> <span id="previewBillName" class="text-primary">-</span></span>
+                                <span><strong>Category:</strong> <span id="previewBillCategory" class="badge badge-info">-</span></span>
+                            </div>
+                            <div>
+                                <strong>Items (<span id="previewItemCount">0</span>):</strong>
+                                <ul id="previewItemsList" class="mb-0 pl-3 mt-1"></ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-dismiss="modal" onclick="stopVoiceRecognition()">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm px-3 font-weight-bold shadow-sm" id="applyVoiceBtn" onclick="applyVoiceToForm()" disabled>
+                        <i class="fas fa-magic mr-1"></i> Apply to Bill Form
+                    </button>
+                </div>
             </div>
         </div>
     </div>

@@ -226,3 +226,155 @@ body {
     text-align: center;
     page-break-inside: avoid;
 }
+
+/* ================= Voice Assistant Styles ================= */
+.voice-assistant-card {
+    background: linear-gradient(135deg, #f0f4ff 0%, #e0e7ff 100%);
+    border: 1px solid #c7d2fe !important;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.voice-assistant-card:hover {
+    box-shadow: 0 4px 12px rgba(79, 70, 229, 0.12);
+}
+
+.voice-mic-icon-wrapper {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: #4f46e5;
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    box-shadow: 0 2px 6px rgba(79, 70, 229, 0.35);
+}
+
+/* Voice Mic in Modal */
+.voice-mic-container {
+    position: relative;
+    width: 80px;
+    height: 80px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.voice-mic-btn {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    border: none;
+    background: #4f46e5;
+    color: #ffffff;
+    font-size: 1.5rem;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(79, 70, 229, 0.4);
+    transition: all 0.2s ease;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.voice-mic-btn:hover {
+    background: #4338ca;
+    transform: scale(1.05);
+}
+
+.voice-mic-btn.listening {
+    background: #ef4444;
+    box-shadow: 0 4px 18px rgba(239, 68, 68, 0.5);
+}
+
+.voice-pulse-ring {
+    position: absolute;
+    width: 80px;
+    height: 80px;
+    border-radius: 50%;
+    background: rgba(79, 70, 229, 0.2);
+    z-index: 1;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.voice-pulse-ring.active {
+    animation: voicePulse 1.5s infinite;
+    background: rgba(239, 68, 68, 0.3);
+}
+
+@keyframes voicePulse {
+    0% {
+        transform: scale(0.9);
+        opacity: 0.8;
+    }
+    100% {
+        transform: scale(1.5);
+        opacity: 0;
+    }
+}
+
+/* Audio Wave Visualizer */
+.voice-wave-bars {
+    display: flex;
+    height: 24px;
+    gap: 4px;
+}
+
+.voice-wave-bars .bar {
+    width: 4px;
+    height: 100%;
+    background-color: #ef4444;
+    border-radius: 2px;
+    animation: waveBar 1.2s ease-in-out infinite alternate;
+}
+
+.voice-wave-bars .bar:nth-child(2) { animation-delay: 0.2s; }
+.voice-wave-bars .bar:nth-child(3) { animation-delay: 0.4s; }
+.voice-wave-bars .bar:nth-child(4) { animation-delay: 0.1s; }
+.voice-wave-bars .bar:nth-child(5) { animation-delay: 0.3s; }
+
+@keyframes waveBar {
+    0% { height: 4px; }
+    100% { height: 24px; }
+}
+
+/* Transcript Box */
+.voice-transcript-box {
+    background: #f9fafb;
+    border: 1px solid #d1d5db;
+    min-height: 65px;
+    max-height: 120px;
+    overflow-y: auto;
+    font-size: 0.95rem;
+    color: #1f2937;
+    line-height: 1.45;
+}
+
+.voice-chip {
+    font-size: 0.78rem;
+    border-radius: 20px;
+    transition: all 0.15s ease;
+    cursor: pointer;
+}
+
+.voice-chip:hover {
+    background: #eef2ff !important;
+    border-color: #a5b4fc !important;
+    color: #4f46e5 !important;
+}
+
+.form-highlight-flash {
+    animation: highlightFlash 1.6s ease-out;
+}
+
+@keyframes highlightFlash {
+    0% {
+        background-color: #e0e7ff;
+    }
+    100% {
+        background-color: transparent;
+    }
+}
